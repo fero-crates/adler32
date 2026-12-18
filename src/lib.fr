@@ -1,5 +1,4 @@
-//! The Adler-32 checksum (RFC 1950, the checksum of zlib streams), with the
-//! API of Rust's `adler` crate (Go's `hash/adler32`).
+//! The Adler-32 checksum (RFC 1950, the checksum of zlib streams).
 //!
 //! Adler-32 is fast but weak: it detects accidental corruption, not
 //! deliberate tampering. Use `std::crypto::sha2` for that.
