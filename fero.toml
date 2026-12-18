@@ -1,0 +1,9 @@
+[package]
+name = "adler32"
+version = "0.1.0"
+description = "Adler-32 rolling checksum (RFC 1950)"
+license = "MIT"
+repository = "https://github.com/fero-crates/adler32"
+authors = ["Fero Contributors"]
+categories = ["algorithms", "encoding"]
+keywords = ["adler32", "checksum", "zlib"]
