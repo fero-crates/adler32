@@ -134,8 +134,7 @@ pub fn hash(data: &[u8]) -> u32 {
     h.checksum()
 }
 
-/// Computes the Adler-32 checksum of `data`; the same as [`hash`] (the
-/// name the `adler32` crate uses).
+/// Computes the Adler-32 checksum of `data`; an alias for [`hash`].
 ///
 /// # Examples
 ///
