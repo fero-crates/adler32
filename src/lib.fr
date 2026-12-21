@@ -17,6 +17,8 @@
 //! assert_eq!(h.checksum(), 0x11e60398);
 //! ```
 
+#![deny(missing_docs)]
+
 use std::{default::Default, io, result::Result::Ok};
 
 const MOD: u32 = 65521;
