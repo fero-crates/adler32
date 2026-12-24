@@ -27,9 +27,9 @@ const NMAX: usize = 5552;
 
 /// A running Adler-32 checksum, fed bytes in any number of parts.
 ///
-/// It also implements [`std::hash::Hasher`] (`finish` is the checksum)
-/// and [`std::io::Write`], so it can be the target of
-/// [`std::io::copy`].
+/// It also implements `std::hash::Hasher` (`finish` is the checksum)
+/// and `std::io::Write`, so it can be the target of
+/// `std::io::copy`.
 ///
 /// # Examples
 ///
@@ -56,6 +56,22 @@ impl Adler32 {
     /// ```
     pub fn new() -> Adler32 {
         Adler32 { a: 1, b: 0 }
+    }
+
+    /// Computes the Adler-32 checksum of `data` in a single pass.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use adler32::Adler32;
+    ///
+    /// assert_eq!(Adler32::hash(b""), 1);
+    /// assert_eq!(Adler32::hash(b"Wikipedia"), 0x11e60398);
+    /// ```
+    pub fn hash(data: &[u8]) -> u32 {
+        let mut h = Adler32::new();
+        h.write_slice(data);
+        h.checksum()
     }
 
     /// Creates a running checksum that continues from `sum`, the checksum
@@ -131,22 +147,7 @@ impl Default for Adler32 {
 /// assert_eq!(adler32::hash(b"Wikipedia"), 0x11e60398);
 /// ```
 pub fn hash(data: &[u8]) -> u32 {
-    let mut h = Adler32::new();
-    h.write_slice(data);
-    h.checksum()
-}
-
-/// Computes the Adler-32 checksum of `data`; an alias for [`hash`].
-///
-/// # Examples
-///
-/// ```
-/// use adler32;
-///
-/// assert_eq!(adler32::adler32_slice(b"Wikipedia"), adler32::hash(b"Wikipedia"));
-/// ```
-pub fn adler32_slice(data: &[u8]) -> u32 {
-    hash(data)
+    Adler32::hash(data)
 }
 
 impl std::hash::Hasher for Adler32 {
@@ -167,5 +168,107 @@ impl io::Write for Adler32 {
 
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{hash::Hasher as StdHasher, io::Write, vec::Vec};
+
+    use super::{Adler32, NMAX, hash};
+
+    #[test]
+    fn empty_input() {
+        assert_eq!(hash(b""), 1);
+        assert_eq!(Adler32::hash(b""), 1);
+        assert_eq!(Adler32::new().checksum(), 1);
+        assert_eq!(Adler32::default().checksum(), 1);
+    }
+
+    #[test]
+    fn known_ascii_vectors() {
+        assert_eq!(hash(b"a"), 0x0062_0062);
+        assert_eq!(hash(b"abc"), 0x024d_0127);
+        assert_eq!(hash(b"message digest"), 0x2975_0586);
+        assert_eq!(hash(b"abcdefghijklmnopqrstuvwxyz"), 0x9086_0b20);
+        assert_eq!(hash(b"Wikipedia"), 0x11e6_0398);
+        assert_eq!(Adler32::hash(b"Wikipedia"), 0x11e6_0398);
+    }
+
+    #[test]
+    fn incremental_matches_one_shot() {
+        let data = b"The quick brown fox jumps over the lazy dog";
+        let expected = hash(data);
+
+        // Byte-by-byte
+        let mut h = Adler32::new();
+        for i in 0..data.len() {
+            h.write_slice(&data[i..i + 1]);
+        }
+        assert_eq!(h.checksum(), expected);
+
+        // Arbitrary splits (covering 4-byte unrolled loop and remainder)
+        let mut h2 = Adler32::new();
+        h2.write_slice(&data[..1]);
+        h2.write_slice(&data[1..4]);
+        h2.write_slice(&data[4..17]);
+        h2.write_slice(&data[17..]);
+        assert_eq!(h2.checksum(), expected);
+
+        // Continuation via from_checksum
+        let prefix = hash(&data[..16]);
+        let mut h3 = Adler32::from_checksum(prefix);
+        h3.write_slice(&data[16..]);
+        assert_eq!(h3.checksum(), expected);
+    }
+
+    #[test]
+    fn multi_block_large_input() {
+        // Exceed NMAX (5552) multiple times with max byte values (0xff) to
+        // verify intermediate modulo reduction prevents u32 overflow.
+        let len = NMAX * 3 + 123;
+        let mut buf = Vec::with_capacity(len);
+        buf.resize(len, 0xffu8);
+
+        let one_shot = hash(buf.as_slice());
+
+        // Reference slow computation
+        let mut a: u32 = 1;
+        let mut b: u32 = 0;
+        for byte in buf.iter() {
+            a = (a + *byte as u32) % 65521;
+            b = (b + a) % 65521;
+        }
+        let expected = (b << 16) | a;
+        assert_eq!(one_shot, expected);
+        assert_eq!(Adler32::hash(buf.as_slice()), expected);
+
+        // Streamed in chunks crossing NMAX boundaries
+        let mut h = Adler32::new();
+        let mut pos = 0;
+        while pos < buf.len() {
+            let end = if pos + 1000 < buf.len() {
+                pos + 1000
+            } else {
+                buf.len()
+            };
+            h.write_slice(&buf[pos..end]);
+            pos = end;
+        }
+        assert_eq!(h.checksum(), expected);
+    }
+
+    #[test]
+    fn std_traits_hasher_and_write() {
+        let mut h = Adler32::new();
+        StdHasher::write(&mut h, b"Wiki");
+        StdHasher::write(&mut h, b"pedia");
+        assert_eq!(StdHasher::finish(&h), 0x11e6_0398);
+
+        let mut w = Adler32::new();
+        assert_eq!(Write::write(&mut w, b"Wiki").unwrap(), 4);
+        assert_eq!(Write::write(&mut w, b"pedia").unwrap(), 5);
+        assert!(Write::flush(&mut w).is_ok());
+        assert_eq!(w.checksum(), 0x11e6_0398);
     }
 }
