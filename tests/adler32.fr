@@ -1,0 +1,74 @@
+use std::{hash::Hasher as StdHasher, io::Write, vec::Vec};
+
+use adler32::{self, Adler32};
+
+#[test]
+fn one_shot_and_incremental() {
+    assert_eq!(adler32::hash(b""), 1);
+    assert_eq!(adler32::hash(b"Wikipedia"), 0x11e6_0398);
+    assert_eq!(Adler32::hash(b"abc"), 0x024d_0127);
+
+    let mut h = Adler32::new();
+    assert_eq!(h.checksum(), 1);
+    h.write_slice(b"Wiki");
+    h.write_slice(b"pedia");
+    assert_eq!(h.checksum(), 0x11e6_0398);
+
+    h.reset();
+    assert_eq!(h.checksum(), 1);
+    h.write_slice(b"abc");
+    assert_eq!(h.checksum(), 0x024d_0127);
+}
+
+#[test]
+fn from_checksum_canonical_and_non_canonical() {
+    let part = adler32::hash(b"Wiki");
+    let mut h = Adler32::from_checksum(part);
+    h.write_slice(b"pedia");
+    assert_eq!(h.checksum(), 0x11e6_0398);
+
+    // Non-canonical halves (>= 65521) are reduced immediately modulo 65521.
+    assert_eq!(Adler32::from_checksum(0xffff_ffff).checksum(), 0x000e_000e);
+    assert_eq!(
+        Adler32::from_checksum((65521 << 16) | 65521).checksum(),
+        0
+    );
+}
+
+#[test]
+fn large_input_across_nmax_blocks() {
+    let len = 5552 * 2 + 500;
+    let mut buf = Vec::with_capacity(len);
+    for i in 0..len {
+        buf.push(((i * 17 + 3) & 0xff) as u8);
+    }
+
+    let one_shot = adler32::hash(buf.as_slice());
+
+    let mut streamed = Adler32::new();
+    let mut pos = 0;
+    while pos < buf.len() {
+        let end = if pos + 777 < buf.len() {
+            pos + 777
+        } else {
+            buf.len()
+        };
+        streamed.write_slice(&buf[pos..end]);
+        pos = end;
+    }
+    assert_eq!(streamed.checksum(), one_shot);
+}
+
+#[test]
+fn std_hasher_and_io_write() {
+    let mut h = Adler32::default();
+    StdHasher::write(&mut h, b"message ");
+    StdHasher::write(&mut h, b"digest");
+    assert_eq!(StdHasher::finish(&h), 0x2975_0586);
+
+    let mut w = Adler32::new();
+    assert_eq!(Write::write(&mut w, b"Wiki").unwrap(), 4);
+    assert_eq!(Write::write(&mut w, b"pedia").unwrap(), 5);
+    assert!(Write::flush(&mut w).is_ok());
+    assert_eq!(w.checksum(), 0x11e6_0398);
+}

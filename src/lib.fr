@@ -1,7 +1,7 @@
 //! The Adler-32 checksum (RFC 1950, the checksum of zlib streams).
 //!
 //! Adler-32 is fast but weak: it detects accidental corruption, not
-//! deliberate tampering. Use `std::crypto::sha2` for that.
+//! deliberate tampering. Use `crypto::sha2` for that.
 //!
 //! # Examples
 //!
@@ -54,7 +54,7 @@ impl Adler32 {
     /// ```
     /// assert_eq!(adler32::Adler32::new().checksum(), 1);
     /// ```
-    pub fn new() -> Adler32 {
+    pub const fn new() -> Adler32 {
         Adler32 { a: 1, b: 0 }
     }
 
@@ -77,6 +77,9 @@ impl Adler32 {
     /// Creates a running checksum that continues from `sum`, the checksum
     /// of some earlier bytes.
     ///
+    /// Both 16-bit halves of `sum` are reduced modulo 65521 so non-canonical
+    /// inputs immediately yield a canonical checksum.
+    ///
     /// # Examples
     ///
     /// ```
@@ -86,16 +89,34 @@ impl Adler32 {
     /// h.write_slice(b"pedia");
     /// assert_eq!(h.checksum(), adler32::hash(b"Wikipedia"));
     /// ```
-    pub fn from_checksum(sum: u32) -> Adler32 {
+    pub const fn from_checksum(sum: u32) -> Adler32 {
         Adler32 {
-            a: sum & 0xffff,
-            b: sum >> 16,
+            a: (sum & 0xffff) % MOD,
+            b: (sum >> 16) % MOD,
         }
     }
 
     /// Returns the checksum of all the bytes fed so far.
-    pub fn checksum(&self) -> u32 {
+    pub const fn checksum(&self) -> u32 {
         self.b << 16 | self.a
+    }
+
+    /// Resets the checksum to the initial state (the checksum of no bytes, 1).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use adler32::Adler32;
+    ///
+    /// let mut h = Adler32::new();
+    /// h.write_slice(b"junk");
+    /// h.reset();
+    /// h.write_slice(b"Wikipedia");
+    /// assert_eq!(h.checksum(), 0x11e60398);
+    /// ```
+    pub fn reset(&mut self) {
+        self.a = 1;
+        self.b = 0;
     }
 
     /// Feeds `bytes` to the checksum.
@@ -220,6 +241,29 @@ mod tests {
         let mut h3 = Adler32::from_checksum(prefix);
         h3.write_slice(&data[16..]);
         assert_eq!(h3.checksum(), expected);
+
+        // Reset and reuse
+        h3.reset();
+        assert_eq!(h3.checksum(), 1);
+        h3.write_slice(b"Wikipedia");
+        assert_eq!(h3.checksum(), 0x11e6_0398);
+    }
+
+    #[test]
+    fn from_checksum_reduces_non_canonical_halves() {
+        assert_eq!(Adler32::from_checksum(0xffff_ffff).checksum(), 0x000e_000e);
+        assert_eq!(
+            Adler32::from_checksum((65521 << 16) | 65521).checksum(),
+            0
+        );
+        assert_eq!(
+            Adler32::from_checksum((65522 << 16) | 65522).checksum(),
+            0x0001_0001
+        );
+
+        let mut h = Adler32::from_checksum((65521 << 16) | 65522);
+        h.write_slice(b"Wikipedia");
+        assert_eq!(h.checksum(), 0x11e6_0398);
     }
 
     #[test]

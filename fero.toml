@@ -1,6 +1,6 @@
 [package]
 name = "adler32"
-version = "0.2.0"
+version = "0.2.1"
 description = "Adler-32 rolling checksum (RFC 1950)"
 license = "MIT"
 repository = "https://github.com/fero-crates/adler32"
